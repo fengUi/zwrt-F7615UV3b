@@ -1,0 +1,96 @@
+name: Build ZWRT F7615UV3b
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build zte_f7615uv3b
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Maximize build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost
+          sudo docker image prune -af || true
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ack antlr3 asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler ecj fastjar flex gawk gettext gcc-multilib \
+            g++-multilib git gnutls-dev gperf haveged help2man intltool lib32gcc-s1 libc6-dev-i386 libelf-dev \
+            libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev libmpfr-dev libncurses-dev libpython3-dev \
+            libreadline-dev libssl-dev libtool lrzsz mkisofs msmtp nano ninja-build p7zip p7zip-full patch \
+            pkgconf python3 python3-pip python3-ply python3-docutils python3-pyelftools qemu-utils re2c rsync \
+            scons squashfs-tools subversion swig texinfo uglifyjs upx-ucl unzip vim wget xmlto xxd zlib1g-dev
+
+      - name: Clone fxfall/ZWRT (next)
+        run: |
+          git clone --depth 1 --branch next https://github.com/fxfall/ZWRT.git zwrt
+          cd zwrt
+          COMMIT_SHA=$(git rev-parse --short HEAD)
+          echo "ZWRT_SHA=$COMMIT_SHA" >> "$GITHUB_ENV"
+          echo "Upstream commit: $COMMIT_SHA"
+
+      - name: Update & install feeds
+        working-directory: zwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Configure zte_f7615uv3b
+        working-directory: zwrt
+        run: |
+          cat > .config <<'EOF'
+          CONFIG_TARGET_zte=y
+          CONFIG_TARGET_zte_zx279133=y
+          CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7615uv3b=y
+          EOF
+          make defconfig
+
+      - name: Download packages
+        working-directory: zwrt
+        run: |
+          make download -j$(nproc)
+          find dl -size -1024c -exec ls -l {} \;
+
+      - name: Compile firmware
+        working-directory: zwrt
+        run: |
+          make -j$(nproc) || make -j1 V=s
+
+      - name: Collect artifacts & checksums
+        working-directory: zwrt
+        run: |
+          mkdir -p ../release_files
+          cp -v bin/targets/zte/zx279133/*f7615uv3b* ../release_files/
+          cd ../release_files
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: F7615UV3b-zwrt-${{ env.ZWRT_SHA }}
+          path: release_files/*
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: f7615uv3b-${{ env.ZWRT_SHA }}-${{ github.run_number }}
+          name: F7615UV3b ZWRT (${{ env.ZWRT_SHA }})
+          body: |
+            - Upstream: `fxfall/ZWRT` (`next` @ `${{ env.ZWRT_SHA }}`)
+            - Target: `zte/zx279133` / `zte_f7615uv3b`
+            - Built on: ${{ github.run_id }}
+          files: release_files/*
