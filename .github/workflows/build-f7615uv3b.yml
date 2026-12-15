@@ -54,6 +54,7 @@ jobs:
           CONFIG_TARGET_zte=y
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7615uv3b=y
+          CONFIG_PACKAGE_luci-app-prism=y
           EOF
           make defconfig
 
@@ -73,6 +74,7 @@ jobs:
         run: |
           mkdir -p ../release_files
           cp -v bin/targets/zte/zx279133/*f7615uv3b* ../release_files/
+          find bin/ -type f \( -name "*prism*.apk" -o -name "*nft-tproxy*.apk" -o -name "*nft-socket*.apk" \) -exec cp -v {} ../release_files/ \; || true
           cd ../release_files
           sha256sum * > SHA256SUMS.txt
           cat SHA256SUMS.txt
